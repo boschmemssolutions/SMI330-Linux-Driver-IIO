@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-/**
+/*
+ * Parts of this file are created by GenAI by using GitHub Copilot.
+ *
  * This file is provided under a dual BSD/GPLv2 license.  When using or
  * redistributing this file, you may do so under either license.
  *
- * Copyright (c) 2024, 2025 Robert Bosch GmbH. All rights reserved.
+ * Copyright (c) 2024,2025,2026 Robert Bosch GmbH. All rights reserved.
  *
  * GPL LICENSE
  *
@@ -43,6 +45,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  *
  **/
+#include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
@@ -55,12 +58,13 @@
 #define SMI330_I2C_MAX_RX_BUFFER_SIZE \
 	(SMI330_NUM_DUMMY_BYTES + SMI330_FIFO_SIZE)
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 17, 0)
+#ifndef pm_sleep_ptr
 #define pm_sleep_ptr(_ptr) PTR_IF(IS_ENABLED(CONFIG_PM_SLEEP), (_ptr))
 #endif
 
 struct smi330_i2c_priv {
 	struct i2c_client *i2c;
+	struct smi330_write_timing timing;
 	u8 rx_buffer[SMI330_I2C_MAX_RX_BUFFER_SIZE];
 };
 
@@ -97,8 +101,13 @@ static int smi330_regmap_i2c_read(void *context, const void *reg_buf,
 		return -EINVAL;
 
 	ret = i2c_transfer(priv->i2c->adapter, msgs, ARRAY_SIZE(msgs));
+	/* Also reads need the idle time (TCD 6.2) */
+	udelay(SMI330_IDLE_TIME_US);
 	if (ret < 0)
 		return ret;
+	/* A partial transfer leaves stale data in rx_buffer */
+	if (ret != ARRAY_SIZE(msgs))
+		return -EIO;
 
 	memcpy(val_buf, priv->rx_buffer + SMI330_NUM_DUMMY_BYTES, val_size);
 
@@ -109,6 +118,7 @@ static int smi330_regmap_i2c_write(void *context, const void *data,
 				   size_t count)
 {
 	struct smi330_i2c_priv *priv = context;
+	int ret;
 	u8 reg;
 
 	/*
@@ -117,10 +127,19 @@ static int smi330_regmap_i2c_write(void *context, const void *data,
 	 *                                                      <Data_N[7:0]> <Data_N[15:8]>
 	 * Remark: Slave address is not considered part of the frame in the following definitions
 	 */
+	/* The SMBus block write silently truncates longer payloads */
+	if (count < sizeof(u8) || count - sizeof(u8) > I2C_SMBUS_BLOCK_MAX)
+		return -EINVAL;
+
 	reg = *(u8 *)data;
-	return i2c_smbus_write_i2c_block_data(priv->i2c, reg,
-					      count - sizeof(u8),
-					      data + sizeof(u8));
+	ret = i2c_smbus_write_i2c_block_data(priv->i2c, reg, count - sizeof(u8),
+					     data + sizeof(u8));
+	if (ret)
+		return ret;
+
+	fsleep(smi330_post_write_delay_us(&priv->timing, data, count));
+
+	return 0;
 }
 
 static const struct regmap_bus smi330_regmap_bus = {
@@ -138,6 +157,13 @@ static int smi330_i2c_probe(struct i2c_client *i2c)
 	struct device *dev = &i2c->dev;
 	struct smi330_i2c_priv *priv;
 	struct regmap *regmap;
+
+	/* Reads use raw I2C messages, writes use the SMBus block write */
+	if (!i2c_check_functionality(i2c->adapter,
+				     I2C_FUNC_I2C |
+					     I2C_FUNC_SMBUS_WRITE_I2C_BLOCK))
+		return dev_err_probe(dev, -EOPNOTSUPP,
+				     "I2C adapter lacks required functionality\n");
 
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
@@ -171,7 +197,7 @@ static struct i2c_driver smi330_i2c_driver = {
 	.driver = {
 		.of_match_table = smi330_of_match,
 		.name = "smi330_i2c",
-	        .pm = pm_sleep_ptr(&smi330_pm_ops),
+		.pm = pm_sleep_ptr(&smi330_pm_ops),
 	},
 };
 module_i2c_driver(smi330_i2c_driver);
@@ -182,4 +208,4 @@ MODULE_AUTHOR("Filip Andrei <Andrei.Filip@ro.bosch.com>");
 MODULE_AUTHOR("Drimbarean Avram Andrei <Avram-Andrei.Drimbarean@ro.bosch.com>");
 MODULE_DESCRIPTION("Bosch SMI330 I2C driver");
 MODULE_LICENSE("Dual BSD/GPL");
-MODULE_IMPORT_NS(IIO_SMI330);
+SMI330_IMPORT_NS;

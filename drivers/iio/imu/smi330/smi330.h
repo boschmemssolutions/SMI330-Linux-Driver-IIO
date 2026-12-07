@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
-/**
+/*
+ * Parts of this file are created by GenAI by using GitHub Copilot.
+ *
  * This file is provided under a dual BSD/GPLv2 license.  When using or
  * redistributing this file, you may do so under either license.
  *
- * Copyright (c) 2024 Robert Bosch GmbH. All rights reserved.
+ * Copyright (c) 2024,2026 Robert Bosch GmbH. All rights reserved.
  *
  * GPL LICENSE
  *
@@ -47,8 +49,42 @@
 #define _SMI330_H
 
 #include <linux/iio/iio.h>
+#include <linux/version.h>
+
+/*
+ * Symbol namespaces are given as strings since 6.13. Older kernels take a
+ * bare identifier, which MODULE_IMPORT_NS() of 5.15 stringifies without
+ * expanding macros.
+ */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 13, 0)
+#define SMI330_NS IIO_SMI330
+#define SMI330_IMPORT_NS MODULE_IMPORT_NS(IIO_SMI330)
+#else
+#define SMI330_NS "IIO_SMI330"
+#define SMI330_IMPORT_NS MODULE_IMPORT_NS(SMI330_NS)
+#endif
 
 #define SMI330_FIFO_SIZE 2048
+
+/*
+ * Interface idle time (TCD 6.2, 6.3): 2 us after any access in any mode,
+ * 450 us after a write in suspend mode. Low power mode is not specified
+ * for writes and treated like suspend mode.
+ */
+#define SMI330_IDLE_TIME_US 2
+#define SMI330_IDLE_TIME_SUSPEND_US 450
+
+/*
+ * Sensor configurations written so far, to tell the power mode of the
+ * device. All zero is the state after a reset: both sensors suspended.
+ */
+struct smi330_write_timing {
+	u16 acc_cfg;
+	u16 gyr_cfg;
+	u16 alt_acc_cfg;
+	u16 alt_gyr_cfg;
+	u16 alt_conf;
+};
 
 enum {
 	SMI330_SCAN_ACCEL_X,
@@ -65,5 +101,7 @@ extern const struct regmap_config smi330_regmap_config;
 extern const struct dev_pm_ops smi330_pm_ops;
 
 int smi330_core_probe(struct device *dev, struct regmap *regmap);
+unsigned int smi330_post_write_delay_us(struct smi330_write_timing *timing,
+					const void *data, size_t count);
 
 #endif /* _SMI330_H */

@@ -1,6 +1,6 @@
 # SMI330 Linux IIO Driver
 
-[![License](https://img.shields.io/badge/license-GPL%2FBSD-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL%2FBSD-blue)](drivers/iio/imu/smi330/LICENSE.md)
 [![Kernel](https://img.shields.io/badge/kernel-6.6%2B-orange)](https://kernel.org/)
 
 A comprehensive Linux Industrial I/O (IIO) driver for the Bosch SMI330 6-axis Inertial Measurement Unit (IMU).
@@ -11,10 +11,7 @@ A comprehensive Linux Industrial I/O (IIO) driver for the Bosch SMI330 6-axis In
 - [Features](#features)  
 - [Hardware Specifications](#hardware-specifications)
 - [Supported Platforms](#supported-platforms)
-- [Building and Installation](#building-and-installation)
-- [Device Tree Configuration](#device-tree-configuration)
-- [Usage](#usage)
-- [Troubleshooting](#troubleshooting)
+- [Integration Guide](#integration-guide)
 - [Documentation](#documentation)
 - [Architecture](#architecture)
 - [License](#license)
@@ -27,9 +24,9 @@ The SMI330 is a highly integrated, low-power inertial measurement unit (IMU) tha
 
 ### Core Functionality
 - **3-axis accelerometer** with configurable ranges: ±2g, ±4g, ±8g, ±16g
-- **3-axis gyroscope** with configurable ranges: ±125°/s, ±250°/s, ±500°/s
+- **3-axis gyroscope** with configurable ranges: ±125°/s, ±250°/s, ±500°/s, ±1000°/s, ±2000°/s
 - **Temperature sensor** with operating range: -40°C to +125°C
-- **Hardware FIFO** with configurable watermark levels
+- **Hardware FIFO** with configurable watermark levels (runtime via `buffer0/watermark`, see [Integration Guide §4.3](doc/IntegrationGuide.md#43-buffer-and-streaming-operations))
 - **Multiple communication interfaces**: I2C and SPI
 
 ### Advanced Features
@@ -48,15 +45,14 @@ The SMI330 is a highly integrated, low-power inertial measurement unit (IMU) tha
 - Sysfs attribute support
 - Device tree integration
 - Power management support with wake-up capability
-- Multi-instance support
 - Comprehensive error handling
 
 ## Hardware Specifications
 
 | Parameter | Specification |
 |-----------|---------------|
-| Supply Voltage | 1.71V - 3.6V |
-| Interface | I2C (up to 400kHz) / SPI (up to 10MHz) |
+| Supply Voltage | VDD 1.71V - 3.63V, VDDIO 1.08V - 3.63V |
+| Interface | I2C (up to 1MHz) / SPI (up to 10MHz) |
 | Resolution | 16-bit ADC |
 | Operating Temperature | -40°C to +125°C |
 | Current Consumption | Low power modes available |
@@ -72,8 +68,8 @@ The SMI330 is a highly integrated, low-power inertial measurement unit (IMU) tha
 > 1. Clone: `git clone https://github.com/boschmemssolutions/SMI330-Linux-Driver-IIO.git`
 > 2. Copy: `cp -r SMI330-Linux-Driver-IIO/drivers/iio/imu/smi330 linux/drivers/iio/imu/`
 > 3. Kconfig: add `source "drivers/iio/imu/smi330/Kconfig"`
-> 4. Makefile: add `obj-$(CONFIG_SMI330) += smi330/` (plus I2C/SPI objects)
-> 5. Enable: `CONFIG_SMI330[,_I2C,_SPI]` + select interrupt mapping
+> 4. Makefile: add `obj-y += smi330/` (the driver Makefile builds the core and the selected bus modules)
+> 5. Enable: `CONFIG_SMI330_I2C` and/or `CONFIG_SMI330_SPI` (both select `CONFIG_SMI330`) + select interrupt mapping
 > 6. Add DT node / overlay (`compatible = "bosch,smi330"`)
 > 7. Build + deploy: `make Image modules dtbs` then install & boot; verify via `dmesg | grep smi330` & `ls /sys/bus/iio/devices`
 
@@ -83,7 +79,7 @@ See [Integration Guide](doc/IntegrationGuide.md) for a more comprehensive docume
 
 - [Online Documentation](https://boschmemssolutions.github.io/iio/bosch_smi330_IIO.html)
 - [Website](https://www.bosch-semiconductors.com/products/mems-sensors/adas/smi330/)
-- [Sysfs Interface](Documentation/sysfs-bus-iio-smi330)
+- [Sysfs Interface](doc/IntegrationGuide.md#4-runtime-interface--operation)
 
 ## Architecture
 

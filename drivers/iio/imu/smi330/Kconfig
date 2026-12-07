@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
+# Parts of this file are created by GenAI by using GitHub Copilot.
 #
 # SMI330 IMU driver
 #
@@ -60,8 +61,10 @@ choice
 
 		  In this mode data ready is the default mode.
 		  The interrupt is triggered when new data is available.
-		  When fifo watermark is set, fifo mode is activated.
-		  The interrupt is triggered when fifo watermark level is reached.
+		  When the IIO trigger is removed before the buffer is
+		  enabled, hardware fifo mode is activated.
+		  The interrupt is then triggered when the fifo watermark
+		  level (buffer0/watermark, set at runtime) is reached.
 
 	config SMI330_IRQ_DATA_INT2
 		bool "INT2"
@@ -70,8 +73,10 @@ choice
 
 		  In this mode data ready is the default mode.
 		  The interrupt is triggered when new data is available.
-		  When fifo watermark is set, fifo mode is activated.
-		  The interrupt is triggered when fifo watermark level is reached.
+		  When the IIO trigger is removed before the buffer is
+		  enabled, hardware fifo mode is activated.
+		  The interrupt is then triggered when the fifo watermark
+		  level (buffer0/watermark, set at runtime) is reached.
 endchoice
 
 choice
@@ -105,7 +110,7 @@ choice
 	config SMI330_IRQ_ADV_FEAT_INT2
 		bool "INT2"
 		help
-		  Advanced features interrupt mapped to INT1.
+		  Advanced features interrupt mapped to INT2.
 
 		  In this mode no-motion, any-motion or tilt detection
 		  is enabled.

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-/**
+/*
+ * Parts of this file are created by GenAI by using GitHub Copilot.
+ *
  * This file is provided under a dual BSD/GPLv2 license.  When using or
  * redistributing this file, you may do so under either license.
  *
- * Copyright (c) 2024, 2025 Robert Bosch GmbH. All rights reserved.
+ * Copyright (c) 2024,2025,2026 Robert Bosch GmbH. All rights reserved.
  *
  * GPL LICENSE
  *
@@ -43,23 +45,30 @@
  * POSSIBILITY OF SUCH DAMAGE.
  *
  **/
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/regmap.h>
 #include <linux/spi/spi.h>
-#include <linux/version.h>
 
 #include "smi330.h"
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 17, 0)
+#ifndef pm_sleep_ptr
 #define pm_sleep_ptr(_ptr) PTR_IF(IS_ENABLED(CONFIG_PM_SLEEP), (_ptr))
 #endif
+
+struct smi330_spi_priv {
+	struct spi_device *spi;
+	struct smi330_write_timing timing;
+};
 
 static int smi330_regmap_spi_read(void *context, const void *reg_buf,
 				  size_t reg_size, void *val_buf,
 				  size_t val_size)
 {
-	struct spi_device *spi = context;
+	struct smi330_spi_priv *priv = context;
+	struct spi_device *spi = priv->spi;
+	int ret;
 
 	/* Insert pad byte for reading */
 	u8 reg[] = { *(u8 *)reg_buf, 0 };
@@ -69,16 +78,30 @@ static int smi330_regmap_spi_read(void *context, const void *reg_buf,
 		return -EINVAL;
 	}
 
-	return spi_write_then_read(spi, reg, ARRAY_SIZE(reg), val_buf,
-				   val_size);
+	ret = spi_write_then_read(spi, reg, ARRAY_SIZE(reg), val_buf, val_size);
+
+	/*
+	 * Also reads need the idle time: a FIFO read right after the read of
+	 * the fill level can miss a word, which shifts all following frames.
+	 */
+	udelay(SMI330_IDLE_TIME_US);
+
+	return ret;
 }
 
 static int smi330_regmap_spi_write(void *context, const void *data,
 				   size_t count)
 {
-	struct spi_device *spi = context;
+	struct smi330_spi_priv *priv = context;
+	int ret;
 
-	return spi_write(spi, data, count);
+	ret = spi_write(priv->spi, data, count);
+	if (ret)
+		return ret;
+
+	fsleep(smi330_post_write_delay_us(&priv->timing, data, count));
+
+	return 0;
 }
 
 static const struct regmap_bus smi330_regmap_bus = {
@@ -89,9 +112,15 @@ static const struct regmap_bus smi330_regmap_bus = {
 
 static int smi330_spi_probe(struct spi_device *spi)
 {
+	struct smi330_spi_priv *priv;
 	struct regmap *regmap;
 
-	regmap = devm_regmap_init(&spi->dev, &smi330_regmap_bus, &spi->dev,
+	priv = devm_kzalloc(&spi->dev, sizeof(*priv), GFP_KERNEL);
+	if (!priv)
+		return -ENOMEM;
+
+	priv->spi = spi;
+	regmap = devm_regmap_init(&spi->dev, &smi330_regmap_bus, priv,
 				  &smi330_regmap_config);
 	if (IS_ERR(regmap))
 		return dev_err_probe(&spi->dev, PTR_ERR(regmap),
@@ -128,4 +157,4 @@ MODULE_AUTHOR("Filip Andrei <Andrei.Filip@ro.bosch.com>");
 MODULE_AUTHOR("Drimbarean Avram Andrei <Avram-Andrei.Drimbarean@ro.bosch.com>");
 MODULE_DESCRIPTION("Bosch SMI330 SPI driver");
 MODULE_LICENSE("Dual BSD/GPL");
-MODULE_IMPORT_NS(IIO_SMI330);
+SMI330_IMPORT_NS;
